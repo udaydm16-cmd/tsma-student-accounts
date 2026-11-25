@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { applicationDefault, initializeApp } from 'firebase-admin/app';
+import { applicationDefault, cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { studentAccounts } from './student-accounts.mjs';
@@ -131,7 +131,17 @@ export function startStudentAccountServer(env = process.env, emulatorSender) {
   if (local ? !loopback(authHost) || !loopback(firestoreHost) : Boolean(authHost || firestoreHost)) {
     throw new Error('Demo projects require both local emulators. Live projects require neither.');
   }
-  const app = initializeApp(local ? { projectId } : { projectId, credential: applicationDefault() });
+  const key = !local && env.TSMA_FIREBASE_SERVICE_ACCOUNT_JSON
+    ? JSON.parse(env.TSMA_FIREBASE_SERVICE_ACCOUNT_JSON) : null;
+  if (key && (key.project_id !== projectId || key.type !== 'service_account')) {
+    throw new Error('The Firebase service account belongs to another project.');
+  }
+  if (!local && env.RENDER === 'true' && !key) {
+    throw new Error('Render is missing the Firebase service account secret.');
+  }
+  const app = initializeApp(local ? { projectId } : {
+    projectId, credential: key ? cert(key) : applicationDefault(),
+  });
   const auth = getAuth(app);
   const db = getFirestore(app);
   const base = local ? `http://${authHost}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
