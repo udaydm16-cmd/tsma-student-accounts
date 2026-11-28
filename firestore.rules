@@ -1,0 +1,285 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function doc(collection, id) {
+      return /databases/$(database)/documents/$(collection)/$(id);
+    }
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function self(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function admin() {
+      return verified() && exists(doc('admins', request.auth.uid));
+    }
+    function student() {
+      return verified() && get(doc('profiles', request.auth.uid)).data.status == 'active'
+        && get(doc('profiles', request.auth.uid)).data.get('belt', 'white') != 'black';
+    }
+    function fields(data, names) {
+      return data.keys().hasAll(names) && data.keys().hasOnly(names);
+    }
+    function newId(data) {
+      let n = data.sequence;
+      return 'TSMA-' + (n < 10 ? '00' : n < 100 ? '0' : '') + string(n);
+    }
+    function auditRef(data, kind, target) {
+      let path = doc('audit', data.auditId);
+      let event = getAfter(path).data;
+      return data.auditId.matches('^[A-Za-z0-9]{20}$') && !exists(path)
+        && event.actor == request.auth.uid && event.target == target
+        && event.kind == kind && event.at == request.time;
+    }
+
+    match /admins/{uid} {
+      allow get: if self(uid);
+    }
+    function validLegacyId(id) {
+      return id is string && id.matches('^TSMA-[0-6][0-9]{2}$') && id != 'TSMA-000';
+    }
+    function nextSequence(sequence) {
+      return sequence < 699 ? 700 : sequence + 1;
+    }
+
+    match /profiles/{uid} {
+      allow get: if self(uid) || admin();
+      allow list: if admin();
+      allow create: if self(uid) && verified() && !uid.matches('^roster_[a-f0-9]{64}$') && signup(request.resource.data);
+      allow update: if admin() && (resource.data.status == 'pending'
+        ? (decline(uid, resource.data, request.resource.data)
+          || approval(uid, resource.data, request.resource.data))
+        : (promotion(uid, resource.data, request.resource.data)
+          || joiningDateEdit(resource.data, request.resource.data)));
+
+      function today() {
+        return int((request.time.toMillis() + 19800000) / 86400000);
+      }
+      match /fees/{period} {
+        allow get, list: if admin() || (self(uid) && verified());
+        allow create: if admin()
+          && get(doc('profiles', uid)).data.status == 'active'
+          && period.matches('^[0-9]{4}-(0[1-9]|1[0-2])(_belt|_equipment)?$')
+          && fields(request.resource.data, ['amountPaise', 'currency', 'status', 'createdAt', 'createdBy'])
+          && validAmount(request.resource.data.amountPaise)
+          && request.resource.data.currency == 'INR'
+          && request.resource.data.status == 'due'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.createdBy == request.auth.uid;
+        allow update: if admin() && resource.data.status == 'due'
+          && !('paymentLinkId' in resource.data)
+          && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['amountPaise'])
+            && validAmount(request.resource.data.amountPaise))
+          || (request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['status', 'paidAt', 'paidBy', 'paymentMethod'])
+            && request.resource.data.status == 'paid'
+            && request.resource.data.paidAt == request.time
+            && request.resource.data.paidBy == request.auth.uid
+            && request.resource.data.paymentMethod == 'manual'));
+
+        allow delete: if admin() && resource.data.status == 'due'
+          && !('paymentLinkId' in resource.data);
+
+        function validAmount(value) {
+          return value is int && value > 0 && value <= 100000000;
+        }
+      }
+
+      function validJoiningDay(day) {
+        return day is int && day >= -25567 && day <= today();
+      }
+      function joiningDateEdit(before, after) {
+        return before.status in ['active', 'graduated', 'contactPending']
+          && after.diff(before).affectedKeys().hasOnly(['joiningDay'])
+          && validJoiningDay(after.joiningDay);
+      }
+
+      function promotion(uid, before, after) {
+        let ladder = {
+          'white': 'juniorYellow', 'juniorYellow': 'seniorYellow',
+          'seniorYellow': 'orange', 'orange': 'green', 'green': 'blue',
+          'blue': 'brown', 'brown': 'black'
+        };
+        return before.status == 'active'
+          && after.belt == ladder.get(before.get('belt', 'white'), null)
+          && after.belt is string
+          && after.diff(before).affectedKeys().hasOnly(['belt', 'beltPromotedAt', 'status', 'graduatedAt', 'auditId'])
+          && after.beltPromotedAt == request.time
+          && (after.belt == 'black'
+            ? after.status == 'graduated' && after.graduatedAt == request.time
+            : after.status == 'active' && !after.diff(before).affectedKeys().hasAny(['graduatedAt']))
+          && auditRef(after, 'belt promotion', uid);
+      }
+
+      function validBelt(belt) {
+        return belt in ['white', 'juniorYellow', 'seniorYellow', 'orange', 'green', 'blue', 'brown', 'black'];
+      }
+      function signup(data) {
+        let base = ['name', 'email', 'phone', 'status', 'createdAt'];
+        let form = base.concat(['reason', 'batch', 'joiningDay']);
+        let datedForm = 'requestedBelt' in data ? form.concat(['requestedBelt']) : form;
+        return (fields(data, base) ||
+          ((fields(data, base.concat(['reason', 'batch']))
+            || (fields(data, datedForm) && data.joiningDay == today())
+            || (fields(data, datedForm.concat(['requestedId']))
+              && validLegacyId(data.requestedId) && validJoiningDay(data.joiningDay)))
+            && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
+            && data.batch in ['weekend', 'fullTime']))
+          && validBelt(data.get('requestedBelt', 'white'))
+          && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+          && data.email is string && data.email.size() <= 254
+          && data.email == request.auth.token.email
+          && data.phone is string && data.phone.matches('^[+]?[0-9]{7,15}$')
+          && data.status == 'pending' && data.createdAt == request.time;
+      }
+      function decline(uid, before, after) {
+        return before.status == 'pending' && after.status == 'declined'
+          && after.diff(before).affectedKeys().hasOnly(['status', 'declinedAt', 'auditId'])
+          && after.declinedAt == request.time && auditRef(after, 'decline', uid);
+      }
+      function approval(uid, before, after) {
+        let counter = getAfter(doc('settings', 'counter')).data;
+        let reservation = doc('studentIds', after.tsmaId);
+        return before.status == 'pending'
+          && validBelt(after.get('belt', 'white'))
+          && (after.get('belt', 'white') == 'black'
+            ? after.status == 'graduated' && after.graduatedAt == request.time
+            : after.status == 'active' && !('graduatedAt' in after))
+          && after.diff(before).affectedKeys().hasOnly(['status', 'tsmaId', 'approvedAt', 'joiningDay', 'belt', 'graduatedAt', 'auditId'])
+          && (!('joiningDay' in after) || validJoiningDay(after.joiningDay))
+          && (!('joiningDay' in before) || before.joiningDay == after.joiningDay)
+          && after.approvedAt == request.time
+          && ('requestedId' in before
+            ? validLegacyId(before.requestedId) && after.tsmaId == before.requestedId
+            : counter.uid == uid
+              && counter.sequence == nextSequence(get(doc('settings', 'counter')).data.sequence)
+              && after.tsmaId == newId(counter))
+          && !exists(reservation) && getAfter(reservation).data.uid == uid
+          && auditRef(after, 'approve', uid);
+      }
+    }
+    match /settings/counter {
+      allow get: if admin();
+      allow update: if admin() && advance(resource.data, request.resource.data);
+
+      function advance(before, after) {
+        let target = doc('profiles', after.uid);
+        return fields(after, ['sequence', 'uid']) && after.sequence is int
+          && after.sequence == nextSequence(before.sequence) && after.sequence <= 999999999
+          && get(target).data.status == 'pending' && !('requestedId' in get(target).data)
+          && getAfter(target).data.tsmaId == newId(after)
+          && getAfter(target).data.status in ['active', 'graduated'];
+      }
+    }
+    match /studentIds/{id} {
+      allow get: if admin();
+      allow create: if admin() && reserve(id, request.resource.data);
+
+      function reserve(id, data) {
+        let counter = getAfter(doc('settings', 'counter')).data;
+        let target = doc('profiles', data.uid);
+        let before = get(target).data;
+        return fields(data, ['uid']) && before.status == 'pending'
+          && getAfter(target).data.tsmaId == id
+          && ('requestedId' in before
+            ? validLegacyId(before.requestedId) && id == before.requestedId
+            : data.uid == counter.uid && id == newId(counter));
+      }
+    }
+    match /settings/venue {
+      allow get: if admin() || student();
+    }
+    match /overrides/{id} {
+      allow get: if admin() || student();
+      allow list: if admin();
+      allow create, update: if admin() && validOverride(id, request.resource.data)
+        && auditRef(request.resource.data, 'schedule', id);
+    }
+    match /audit/{id} {
+      allow read: if admin();
+      allow create: if admin() && validEvent(id, request.resource.data);
+    }
+
+    function validEvent(id, event) {
+      return fields(event, ['actor', 'kind', 'target', 'at', 'details'])
+        && event.actor == request.auth.uid && event.at == request.time
+        && (
+          (event.kind == 'approve' && paired(id, 'profiles', event.target)
+            && event.details == getAfter(doc('profiles', event.target)).data.tsmaId)
+          || (event.kind == 'decline' && paired(id, 'profiles', event.target)
+            && event.details == 'declined'
+            && getAfter(doc('profiles', event.target)).data.status == 'declined')
+          || (event.kind == 'belt promotion' && paired(id, 'profiles', event.target)
+            && event.details == getAfter(doc('profiles', event.target)).data.belt)
+          || (event.kind == 'schedule' && paired(id, 'overrides', event.target)
+            && event.details == getAfter(doc('overrides', event.target)).data)
+        );
+    }
+    function paired(id, collection, key) {
+      let path = doc(collection, key);
+      return getAfter(path).data.auditId == id
+        && (!exists(path) || !('auditId' in get(path).data) || get(path).data.auditId != id);
+    }
+    function numberBetween(value, low, high) {
+      return (value is int || value is float) && value >= low && value <= high;
+    }
+    function validOverride(id, data) {
+      return fields(data, ['day', 'mode', 'classStart', 'classEnd', 'open', 'close', 'auditId'])
+        && data.day is int && data.day >= 0 && id == string(data.day)
+        && data.mode in ['default', 'closed', 'custom']
+        && data.classStart is int && data.classEnd is int && data.open is int && data.close is int
+        && data.classStart >= 0 && data.classStart < data.classEnd && data.classEnd <= 1440
+        && data.open >= data.classStart && data.open < data.close && data.close <= 1440;
+    }
+
+    match /attendance/{id} {
+      allow get, list: if admin() || (student() && resource.data.uid == request.auth.uid);
+      allow create: if (student() && mark(id, request.resource.data))
+        || (admin() && manualMark(id, request.resource.data));
+    }
+    function manualMark(id, data) {
+      let local = request.time + duration.value(330, 'm');
+      let day = int(local.toMillis() / 86400000);
+      let override = doc('overrides', string(day));
+      let profile = get(doc('profiles', data.uid)).data;
+      return fields(data, ['uid', 'day', 'markedAt', 'source', 'markedBy'])
+        && data.uid is string && data.day == day
+        && id == string(day) + '_' + data.uid
+        && data.source == 'manual' && data.markedBy == request.auth.uid
+        && data.markedAt == request.time
+        && profile.status == 'active' && profile.get('belt', 'white') != 'black'
+        && (!exists(override) || get(override).data.mode == 'default'
+          ? local.dayOfWeek() in [2, 4, 6, 7]
+          : get(override).data.mode == 'custom');
+    }
+    function mark(id, data) {
+      let local = request.time + duration.value(330, 'm');
+      let day = int(local.toMillis() / 86400000);
+      let minute = int((local.toMillis() % 86400000) / 60000);
+      return fields(data, ['uid', 'day', 'markedAt', 'latitude', 'longitude', 'accuracy'])
+        && data.uid == request.auth.uid && data.day is int && data.day == day
+        && id == string(day) + '_' + request.auth.uid && data.markedAt == request.time
+        && openOn(day, local.dayOfWeek(), minute) && withinVenue(data);
+    }
+    function openOn(day, weekday, minute) {
+      let override = doc('overrides', string(day));
+      return !exists(override) || get(override).data.mode == 'default'
+        ? defaultHours(weekday, minute)
+        : get(override).data.mode == 'custom'
+          && minute >= get(override).data.open && minute < get(override).data.close;
+    }
+    function defaultHours(weekday, minute) {
+      return (weekday in [2, 4, 6] && minute >= 450 && minute < 510)
+        || (weekday == 7 && minute >= 510 && minute < 660);
+    }
+    function withinVenue(data) {
+      let v = get(doc('settings', 'venue')).data;
+      let north = (data.latitude - v.latitude) * 111700;
+      let east = (data.longitude - v.longitude) * 111700;
+      let remaining = v.radius - data.accuracy;
+      return numberBetween(data.latitude, -90, 90) && numberBetween(data.longitude, -180, 180)
+        && numberBetween(data.accuracy, 0, 50) && remaining > 0
+        && north * north + east * east <= remaining * remaining;
+    }
+  }
+}

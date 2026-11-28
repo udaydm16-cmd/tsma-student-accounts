@@ -1,0 +1,42 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "TSMA • Local Firebase (Chrome)",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome",
+      "toolArgs": [
+        "--dart-define=FIREBASE_EMULATORS=true"
+      ]
+    },
+    {
+      "name": "TSMA • Local Firebase (Android emulator)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define=FIREBASE_EMULATORS=true",
+        "--dart-define=EMULATOR_HOST=10.0.2.2"
+      ]
+    },
+    {
+      "name": "TSMA • Live Firebase (Chrome)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define-from-file=firebase.local.json",
+        "--dart-define=TSMA_STUDENT_ACCOUNT_URL=https://tsma-student-accounts.onrender.com"
+      ],
+      "deviceId": "chrome"
+    },
+    {
+      "name": "TSMA • Live Firebase (Android)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define-from-file=firebase.android.local.json",
+        "--dart-define=TSMA_STUDENT_ACCOUNT_URL=https://tsma-student-accounts.onrender.com"
+      ]
+    }
+  ]
+}

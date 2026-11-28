@@ -1,0 +1,17 @@
+{
+  "indexes": [
+    {"collectionGroup": "attendance", "queryScope": "COLLECTION", "fields": [
+      {"fieldPath": "uid", "order": "ASCENDING"},
+      {"fieldPath": "day", "order": "DESCENDING"}
+    ]},
+    {"collectionGroup": "profiles", "queryScope": "COLLECTION", "fields": [
+      {"fieldPath": "status", "order": "ASCENDING"},
+      {"fieldPath": "createdAt", "order": "ASCENDING"}
+    ]}
+  ],
+  "fieldOverrides": [
+    {"collectionGroup": "attendance", "fieldPath": "latitude", "indexes": []},
+    {"collectionGroup": "attendance", "fieldPath": "longitude", "indexes": []},
+    {"collectionGroup": "attendance", "fieldPath": "accuracy", "indexes": []}
+  ]
+}
