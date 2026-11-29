@@ -421,9 +421,30 @@ class _RosterState extends State<Roster> with BusyAction<Roster> {
         width: 800,
         children: [
           if (widget.pending)
-            const TsmaBanner(
-              title: 'Admin',
-              image: 'assets/brand/instructors.png',
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    const TsmaLogo(size: 62),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'TSMA Admin',
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text('Student applications and class records'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           Heading(widget.pending ? 'Pending approvals' : 'Students and belts'),
           if (!widget.pending)

@@ -790,41 +790,30 @@ class _StudentConsoleState extends State<StudentConsole>
         return FormPage(
           children: [
             Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ColoredBox(
-                    color: forest,
-                    child: Image.asset(
-                      'assets/brand/student-dashboard.png',
-                      height: 280,
-                      fit: BoxFit.contain,
-                      semanticLabel: 'TSMA instructors at the training venue',
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                widget.profile['name'] as String,
-                                style: Theme.of(context).textTheme.titleLarge,
-                              ),
-                              Text('Student ID ${widget.profile['tsmaId']}'),
-                            ],
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    const TsmaLogo(size: 76),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.profile['name'] as String,
+                            style: Theme.of(context).textTheme.titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w800),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        BeltTag(Belt.fromValue(widget.profile['belt'])),
-                      ],
+                          const SizedBox(height: 3),
+                          Text('Student ID ${widget.profile['tsmaId']}'),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    BeltTag(Belt.fromValue(widget.profile['belt'])),
+                  ],
+                ),
               ),
             ),
             Card(
