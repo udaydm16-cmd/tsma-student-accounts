@@ -1,0 +1,11 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Firebase: Sign in",
+      "type": "shell",
+      "command": "npm exec -- firebase login --interactive --reauth",
+      "problemMatcher": []
+    }
+  ]
+}
